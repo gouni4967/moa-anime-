@@ -43,6 +43,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && apt-get update && apt-get install -y --no-install-recommends jellyfin-ffmpeg7 libchromaprint-tools 7zip libarchive-tools util-linux python3 \
     && mkdir -p /data && chown node:node /data \
     && rm -rf /var/lib/apt/lists/*
+ARG MOA_MANGA_TRANSLATION=0
+COPY deploy/manga/install.sh /opt/moa-manga/install.sh
+RUN if [ "$MOA_MANGA_TRANSLATION" = 1 ]; then \
+      apt-get update && apt-get install -y --no-install-recommends python3-venv libgomp1 \
+      && sh /opt/moa-manga/install.sh && rm -rf /var/lib/apt/lists/*; \
+    fi
+COPY deploy/manga/translate.py /opt/moa-manga/translate.py
 # Platform-independent zipapp includes the matching EJS component; no runtime downloads.
 RUN curl -fsSL --retry 2 --max-time 120 https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp -o /usr/local/bin/yt-dlp \
     && echo '1fa6733c37ea6fb51c99ad8fe785e7b7e5f3246c9b980230329d4fb72ed8d4d6  /usr/local/bin/yt-dlp' | sha256sum -c - \

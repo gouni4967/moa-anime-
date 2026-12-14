@@ -15,6 +15,20 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ArrowDownUp, Check, FastForward, RefreshCw, Settings, Trash2 } from 'lucide-react';
 import { Button, ConfirmDialog, EmptyState, IconButton, NumberStepper, PasswordInput, ProgressBar, SegmentedControl, Select, Skeleton, Spinner, Toggle } from '../src/components/ui';
 
+export function MangaPreview() {
+  const [day, setDay] = useState('월');
+  const [translated, setTranslated] = useState(false);
+  return <div className="preview-stack">
+    <SegmentedControl className="manga-days" label="연재 요일" value={day} onChange={setDay}
+      options={'월 화 수 목 금 토 일 기타'.split(' ').map(label => ({ value: label, label }))} />
+    <span>{day === '기타' ? '비정기' : day + '요일 · 격주'}</span>
+    <div className="preview-row">
+      <Button onClick={() => setTranslated(!translated)}>{translated ? '원문 보기' : '1페이지 번역'}</Button>
+      <span lang={translated ? 'ko' : 'ja'}>{translated ? '정말 괜찮으신가요?' : '本当に大丈夫ですか？'}</span>
+    </div>
+  </div>;
+}
+
 export function ButtonsPreview() {
   const [message, setMessage] = useState('');
   return <div className="preview-stack">

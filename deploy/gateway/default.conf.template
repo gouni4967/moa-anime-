@@ -4,15 +4,25 @@ map $http_x_forwarded_proto $moa_proto {
   https https;
   http http;
 }
+# Only successful, content-hashed build files may survive a page reload.
+# Missing chunks can return the SPA HTML and must never be cached as assets.
+map "$status:$upstream_http_content_type:$uri" $moa_cache_control {
+  default "private, no-store";
+  "~^200:(?:application/javascript|text/javascript|text/css|font/woff2)(?:;[^:]*)?:/assets/[\w.-]+-[\w-]{8,}\.(?:js|css|woff2)$" "private, max-age=31536000, immutable";
+}
 # Docker container IPs can change on recreation; refresh service DNS at runtime.
 resolver 127.0.0.11 valid=5s ipv6=off;
 upstream moa_app {
   zone moa_app 64k;
   server moa:8795 resolve;
+  keepalive 16;
+  keepalive_timeout 15s;
 }
 upstream moa_auth {
   zone moa_auth 64k;
   server moa-auth:8789 resolve;
+  keepalive 8;
+  keepalive_timeout 4s;
 }
 
 server {
@@ -28,12 +38,14 @@ server {
   auth_request_set $moa_username $upstream_http_x_moa_username;
   auth_request_set $moa_cookie $upstream_http_set_cookie;
   add_header Set-Cookie $moa_cookie always;
-  add_header Cache-Control "private, no-store" always;
+  add_header Cache-Control $moa_cache_control always;
   add_header X-Content-Type-Options nosniff always;
   # Private server: keep every response out of search engines and archives.
   add_header X-Robots-Tag "noindex, nofollow, noarchive, nosnippet, noimageindex" always;
   error_page 401 = @login;
   proxy_read_timeout 900s;
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
   proxy_buffering off;
   proxy_set_header X-Moa-Account "";
   proxy_set_header X-Moa-Role "";
@@ -47,6 +59,7 @@ server {
     auth_request off;
     proxy_pass http://moa_auth;
     proxy_pass_request_body off;
+    proxy_set_header Connection "";
     proxy_set_header Content-Length "";
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP ${GATEWAY_CLIENT_IP};
@@ -62,6 +75,7 @@ server {
     proxy_pass http://moa_auth;
     proxy_method GET;
     proxy_pass_request_body off;
+    proxy_set_header Connection "";
     proxy_set_header Content-Length "";
     proxy_set_header Host $http_host;
     proxy_set_header X-Real-IP ${GATEWAY_CLIENT_IP};
@@ -71,17 +85,26 @@ server {
   }
   location = /robots.txt { auth_request off; default_type text/plain; return 200 "User-agent: *\nDisallow: /\n"; }
   location = /manifest.webmanifest { auth_request off; proxy_pass http://moa_app; }
+  location ^~ /assets/ {
+    proxy_pass http://moa_app;
+    proxy_hide_header Cache-Control;
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_min_length 1024;
+    gzip_comp_level 4;
+    gzip_types application/javascript text/javascript text/css;
+  }
   location ^~ /api/cast/ {
     auth_request off;
     access_log off;
     limit_except GET OPTIONS { deny all; }
     proxy_pass http://moa_app;
-    proxy_http_version 1.1;
   }
   location ~ ^/icon(-maskable)?\.svg$ { auth_request off; proxy_pass http://moa_app; }
   location / {
     proxy_pass http://moa_app;
-    proxy_http_version 1.1;
+    proxy_set_header Connection "";
     proxy_set_header X-Moa-Account $moa_account;
     proxy_set_header X-Moa-Role $moa_role;
     proxy_set_header X-Moa-Permissions $moa_permissions;

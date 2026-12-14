@@ -8,6 +8,7 @@ services:
         MOA_REVISION: ${MOA_REVISION:-unknown}
         MOA_VERSION: ${MOA_VERSION:-unknown}
         MOA_REPOSITORY: ${MOA_IMAGE_OWNER:-sidetool}/moa
+        MOA_MANGA_TRANSLATION: ${MOA_MANGA_TRANSLATION:-0}
     init: true
     environment:
       MOA_REQUIRE_ACCOUNT: "1"

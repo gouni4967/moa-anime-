@@ -31,9 +31,9 @@ function matchesShortEnglishTitle(query: string, work: MangaDexWork) {
   });
 }
 
-export async function lookupMangaDexTitle(title: string) {
+async function loadMangaDexMatches(title: string) {
   const key = titleKey(title);
-  if (!key) return {};
+  if (!key) return { matches: [] as MangaDexWork[], only: undefined };
 
   await waitForMetadataSlot();
 
@@ -52,10 +52,24 @@ export async function lookupMangaDexTitle(title: string) {
   const matches = payload.data.filter(({ attributes }) =>
     [attributes.title, ...attributes.altTitles].some(titles => Object.values(titles).some(name => titleKey(name) === key)),
   );
+  const only = payload.total === 1 && payload.data.length === 1 ? payload.data[0] : undefined;
+  return { matches, only };
+}
+
+export async function serialAliases(title: string): Promise<string[]> {
+  const { matches } = await loadMangaDexMatches(title);
+  if (matches.length !== 1) return [];
+  const { attributes } = matches[0];
+  const names = [attributes.title, ...attributes.altTitles];
+  return [...new Set(['en', 'ja-ro'].flatMap(lang => names.map(t => t[lang])).filter(t => t && t.length <= 200))];
+}
+
+export async function lookupMangaDexTitle(title: string) {
+  const key = titleKey(title);
+  const { matches, only } = await loadMangaDexMatches(title);
   if (matches.length > 1) return {};
   const exact = matches[0];
   // A shortened English title can point to the original title, which Wikidata then checks independently.
-  const only = payload.total === 1 && payload.data.length === 1 ? payload.data[0] : undefined;
   const work = exact ?? (only && matchesShortEnglishTitle(title, only) ? only : undefined);
   if (!work) return {};
 

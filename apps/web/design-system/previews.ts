@@ -1,6 +1,7 @@
 import { ContinueArtPreview } from './continue-art-preview';
 import type { ComponentType } from 'react';
 import { AnimeSchedulePreview } from './anime-schedule-preview';
+import { MangaPreview } from './preview-components';
 import { TitleOverviewPreview, CatalogRefreshPattern, ButtonsPreview, ConfirmationPreview, DownloadVisibilityPreview, FeedbackPreview, FieldsPreview, FilterPattern, FormPattern, NextEpisodeLeadPattern, NumberStepperPreview, PlaybackExperimentsPreview, PlayerFeedbackPreview, PlayerQualityPreview, PlayerShortcutsPreview, SegmentedPreview, SelectPreview, SheetPreview, SubtitleCompatibilityPreview, SubtitleTimingPreview, TogglePreview } from './preview-components';
 
 // Markdown selects registered components without evaluating source code.
@@ -18,6 +19,7 @@ export const previews: Record<string, ComponentType> = {
   'form-pattern': FormPattern,
   'filter-pattern': FilterPattern,
   'anime-schedule': AnimeSchedulePreview,
+  'manga-reader': MangaPreview,
   'player-feedback': PlayerFeedbackPreview,
   'subtitle-timing': SubtitleTimingPreview,
   'player-shortcuts': PlayerShortcutsPreview,

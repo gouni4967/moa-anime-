@@ -45,6 +45,10 @@ export function finishLogout() {
   redirectToLogin();
 }
 
+// Only small, local startup reads have a deadline. The query client can then
+// retry a stalled connection without replaying writes or cutting off media jobs.
+const startupReads = new Set(['/api/me', '/api/profiles', '/api/settings', '/api/settings/device', '/api/sources']);
+
 async function request<T>(path: string, init: ApiInit, auth: boolean): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", 'X-Moa-Device': deviceId() };
   const profile = currentProfileId();
@@ -53,16 +57,26 @@ async function request<T>(path: string, init: ApiInit, auth: boolean): Promise<T
   if (auth) headers['X-Moa-Request'] = '1';
   const body = init.body ?? (auth && mutation ? {} : undefined);
   if (body !== undefined) headers["Content-Type"] = "application/json";
+  const startupRead = (init.method ?? 'GET') === 'GET' && startupReads.has(path);
+  let signal = init.signal;
+  if (startupRead && typeof AbortSignal.timeout === 'function') {
+    const deadline = AbortSignal.timeout(10_000);
+    if (!signal) signal = deadline;
+    else if (typeof AbortSignal.any === 'function') signal = AbortSignal.any([signal, deadline]);
+  }
   const response = await fetch(path, {
     method: init.method ?? "GET",
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: init.signal,
+    signal,
     keepalive: init.keepalive,
     credentials: "same-origin"
   });
   if (response.status === 204) return undefined as T;
-  const data = await response.json().catch(() => ({}));
+  const data = await response.json().catch(error => {
+    if (startupRead && (signal?.aborted || response.ok)) throw error;
+    return {};
+  });
   if (!response.ok) {
     if (response.status === 401 && data?.error === "login-required") {
       redirectToLogin(location.pathname + location.search + location.hash);

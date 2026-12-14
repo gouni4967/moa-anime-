@@ -42,6 +42,13 @@ test('manga uses the existing page runtime and image proxy without entering the 
     const pages = await get(pathToPages);
     assert.equal(pages.nextId, work.chapters[1].id);
     assert.match(pages.images[0], /^\/api\/images\/source-/);
+    const translate = (image: string, index = 0) => app.inject({
+      method: 'POST', url: pathToPages.replace(/pages$/, 'translate'), headers, payload: { image, index },
+    });
+    assert.equal((await translate('https://example.com/page.png')).statusCode, 400);
+    assert.equal((await translate(pages.images[0], 1)).statusCode, 409);
+    if (!pages.canTranslate) assert.equal((await translate(pages.images[0])).statusCode, 503);
+    assert.equal((await app.inject({ url: `/api/manga/sources/${sourceId}/schedule?day=mon`, headers })).statusCode, 404);
     await sources.imageContent(pages.images[0].split('/').pop(), async input => {
       assert.equal(input.url, 'https://images.example.com/page.png');
       assert.equal(input.headers?.Referer, 'https://example.com/work');
@@ -49,6 +56,8 @@ test('manga uses the existing page runtime and image proxy without entering the 
     });
     assert.equal((await app.inject({ url: `/api/sources/${sourceId}/browse`, headers })).statusCode, 400);
     db.run('UPDATE profiles SET kids=1 WHERE id=?', profileId);
+    assert.equal((await translate(pages.images[0])).statusCode, 403);
+    assert.equal((await app.inject({ url: `/api/manga/sources/${sourceId}/schedule?day=mon`, headers })).statusCode, 403);
     assert.equal((await app.inject({ url: pathToPages, headers })).statusCode, 403);
   } finally {
     await app.close();

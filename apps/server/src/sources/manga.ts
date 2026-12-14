@@ -4,7 +4,9 @@ import type { FastifyInstance } from 'fastify';
 import { idParams, object, pageQuery, params, profile, query } from '../http.js';
 import { ApiFailure } from '../util.js';
 import type { SourceItem, SourcePage } from './extensions/index.js';
-import { lookupMangaBakaTitle, lookupMangaDexTitle } from './manga-metadata.js';
+import { lookupMangaBakaTitle, lookupMangaDexTitle, serialAliases } from './manga-metadata.js';
+import { publisherSchedule, serialKey } from './manga-schedule.js';
+import { translateMangaPage, translationInstalled } from './manga-translation.js';
 import { browseSelection } from './schema.js';
 import { isWeLoMaSource, maxWeLoMaUpdatePages, weLoMaUpdates } from './weloma-updates.js';
 import type { Sources } from './service.js';
@@ -15,6 +17,7 @@ const headers = (value: unknown): Record<string, string> => value && typeof valu
   ? Object.fromEntries(Object.entries(value).filter(([key, val]) => /^[\w-]+$/.test(key) && typeof val === 'string' && !/[\r\n]/.test(val)).slice(0, 64)) : {};
 
 export class Manga {
+  private readonly pageImages = new Map<string, string[]>();
   constructor(private sources: Sources) {
     this.db.db.exec(`CREATE TABLE IF NOT EXISTS manga_watchlist(
       profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
@@ -40,6 +43,46 @@ export class Manga {
   koreanTitle(title: string, profileId: string, provider: 'mangadex' | 'mangabaka') {
     this.assertProfile(profileId);
     return provider === 'mangabaka' ? lookupMangaBakaTitle(title.trim()) : lookupMangaDexTitle(title.trim());
+  }
+
+  private checkScheduleSource(sourceId: string, profileId: string) {
+    this.assertProfile(profileId);
+    const entry = JSON.parse(this.sources.row(sourceId).installed_entry || '{}');
+    if (entry.itemType !== 0 || !isWeLoMaSource(entry.name, entry.baseUrl)) throw new ApiFailure(404, 'manga-schedule-unavailable');
+  }
+
+  async schedule(sourceId: string, profileId: string, day: string) {
+    this.checkScheduleSource(sourceId, profileId);
+    const { items, unavailable } = await publisherSchedule();
+    this.checkScheduleSource(sourceId, profileId);
+    const selected = items.filter(item => item.day === day).map(item => ({ ...item }));
+    this.db.transaction(() => {
+      for (const item of selected) item.poster = this.sources.mangaImage(sourceId, item.poster, {});
+    });
+    return { unavailable, items: selected };
+  }
+
+  async resolveSerial(sourceId: string, profileId: string, title: string) {
+    this.checkScheduleSource(sourceId, profileId);
+    if (!(await publisherSchedule()).items.some(item => item.title === title)) throw new ApiFailure(404, 'manga-serial-not-found');
+    const aliases = /[ぁ-ヿ一-龯]/u.test(title) ? await serialAliases(title).catch(() => []) : [];
+    const names = [...new Set([...aliases, title.replace(/×/g, ' x ')])];
+    const keys = new Set([title, ...names].map(serialKey));
+    const q = names[0].trim().slice(0, 200);
+    const result = await this.browse(sourceId, profileId, 1, q, 'popular');
+    // WeLoMa's extension also reports a next page for a single exact search result.
+    const matches = result.items.filter(item => keys.has(serialKey(item.title)));
+    const unique = matches.length === 1 && (!result.hasNextPage || result.items.length === 1);
+    return { q, workId: unique ? matches[0].id : undefined };
+  }
+
+  async translate(chapterId: string, profileId: string, index: number, image: string) {
+    this.assertProfile(profileId);
+    const chapter = this.db.get('SELECT work_id FROM manga_chapters WHERE id=?', chapterId);
+    if (!chapter || this.pageImages.get(chapterId)?.[index] !== image) throw new ApiFailure(409, 'manga-page-expired');
+    this.sources.row(this.work(chapter.work_id).source_id);
+    const key = image.slice('/api/images/'.length);
+    return translateMangaPage(key, () => this.sources.imageContent(key));
   }
 
   browse(sourceId: string, profileId: string, page: number, term: string, mode: 'popular' | 'latest', selection?: BrowseSelection): Promise<Page<MangaCard>> {
@@ -142,13 +185,33 @@ export class Manga {
       });
       const previous = this.db.get('SELECT id FROM manga_chapters WHERE work_id=? AND ordinal=?', work.id, chapter.ordinal - 1);
       const next = this.db.get('SELECT id FROM manga_chapters WHERE work_id=? AND ordinal=?', work.id, chapter.ordinal + 1);
-      return { workId: work.id, title: chapter.title, images, previousId: previous?.id, nextId: next?.id };
+      this.pageImages.delete(chapterId);
+      this.pageImages.set(chapterId, images);
+      if (this.pageImages.size > 64) this.pageImages.delete(this.pageImages.keys().next().value!);
+      return { workId: work.id, title: chapter.title, images, previousId: previous?.id, nextId: next?.id, canTranslate: translationInstalled };
     });
   }
 }
 
 export function registerMangaRoutes(app: FastifyInstance, sources: Sources) {
   const manga = new Manga(sources);
+  app.get('/api/manga/sources/:id/schedule', {
+    schema: { params: idParams(), querystring: object({
+      day: { type: 'string', enum: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'other'] },
+    }, ['day']) },
+  }, async req => manga.schedule(params(req).id, profile(req), query(req).day));
+  app.get('/api/manga/sources/:id/resolve-serial', {
+    schema: { params: idParams(), querystring: object({ title: { type: 'string', minLength: 1, maxLength: 200 } }, ['title']) },
+  }, async req => manga.resolveSerial(params(req).id, profile(req), query(req).title));
+  app.post('/api/manga/chapters/:id/translate', {
+    schema: { params: idParams(), body: object({
+      index: { type: 'integer', minimum: 0, maximum: 1999 },
+      image: { type: 'string', pattern: '^/api/images/source-[a-f0-9]{40}$' },
+    }, ['index', 'image']) },
+  }, async (req, reply) => {
+    const { index, image } = req.body as { index: number; image: string };
+    return reply.header('Cache-Control', 'private, no-store').send(await manga.translate(params(req).id, profile(req), index, image));
+  });
   app.get('/api/manga/watchlist', async (req, reply) =>
     reply.header('Cache-Control', 'private, no-store').send(manga.watchlist(profile(req))));
   app.route({

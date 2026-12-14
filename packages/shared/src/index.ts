@@ -526,13 +526,23 @@ export interface VideoSource {
   repository: string; lang: string; notes?: string;
 }
 export interface MangaCard { id: string; title: string; poster?: string }
+export interface MangaSerial {
+  title: string;
+  publisher: '점프+' | '마가포케';
+  day: string;
+  cadence?: '매주' | '격주' | '비정기' | '매월';
+  poster?: string;
+  url: string;
+}
+export interface MangaSchedule { items: MangaSerial[]; unavailable: string[] }
+export interface MangaBubble { original: string; korean: string; x: number; y: number; width: number; height: number }
 export interface MangaDetail extends MangaCard {
   sourceId: string;
   author?: string;
   description: string;
   chapters: Array<{ id: string; title: string }>;
 }
-export interface MangaPages { workId: string; title: string; images: string[]; previousId?: string; nextId?: string }
+export interface MangaPages { workId: string; title: string; images: string[]; previousId?: string; nextId?: string; canTranslate?: boolean }
 export interface SourcePreference {
   key: string; title: string; summary?: string; kind: "text" | "boolean" | "select" | "multi-select";
   disabled?: boolean;

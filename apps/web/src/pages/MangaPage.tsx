@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Bookmark, BookOpen, ChevronRight } from 'lucide-react';
@@ -20,7 +20,7 @@ function MangaError({ error, retry }: { error: unknown; retry: () => void }) {
 
 const koreanMetadataCacheTime = 60 * 60_000;
 
-function useKoreanMangaTitle(sourceTitle: string, enabled = true) {
+export function useKoreanMangaTitle(sourceTitle: string, enabled = true) {
   const title = mangaLookupTitle(sourceTitle);
   return useQuery({
     queryKey: ['manga-korean-title', title.toLowerCase()],
@@ -138,7 +138,7 @@ export function MangaSavedPage() {
   </div>;
 }
 
-const updateDays = [
+export const updateDays = [
   { value: 'mon', label: '월' }, { value: 'tue', label: '화' }, { value: 'wed', label: '수' },
   { value: 'thu', label: '목' }, { value: 'fri', label: '금' }, { value: 'sat', label: '토' }, { value: 'sun', label: '일' },
 ];
@@ -174,7 +174,8 @@ export function MangaHomePage() {
   return <div className="page-pad">
     <header className="page-head"><h1>만화</h1></header>
     {!!state.sources.length && <div className="source-toolbar">
-      {weloma && <ButtonLink to={`/manga/sources/${encodeURIComponent(weloma.id)}/updates`}>요일별 업데이트</ButtonLink>}
+      {weloma && <ButtonLink to={`/manga/sources/${encodeURIComponent(weloma.id)}/schedule`}>요일별 연재</ButtonLink>}
+      {weloma && <ButtonLink to={`/manga/sources/${encodeURIComponent(weloma.id)}/updates`}>최근 업데이트</ButtonLink>}
       <ButtonLink to="/manga/saved" icon={<Bookmark size={16} />}>찜한 만화</ButtonLink>
     </div>}
     <LatestMangaRows showFallback />
@@ -318,6 +319,8 @@ export function MangaWorkPage() {
   </div>;
 }
 
+const TranslatedPage = lazy(async () => ({ default: (await import('./MangaTranslation')).TranslatedPage }));
+
 export function MangaReaderPage() {
   const { id = '' } = useParams();
   const result = useQuery({ queryKey: ['manga-pages', currentProfileId(), id], retry: false,
@@ -327,8 +330,13 @@ export function MangaReaderPage() {
     <header className="page-head"><h1>{data?.title ?? '만화 읽기'}</h1>{data && <ButtonLink to={`/manga/works/${data.workId}`}>회차 목록</ButtonLink>}</header>
     {result.isPending && <p role="status">페이지를 불러오는 중…</p>}
     {result.isError && <MangaError error={result.error} retry={() => void result.refetch()} />}
-    {data && <><div className="manga-pages" key={id}>{data.images.map((src, index) =>
-      <img key={`${index}:${src}`} src={src} alt={`${index + 1}페이지`} loading={index === 0 ? 'eager' : 'lazy'} />)}</div>
+    {data?.canTranslate && <p className="source-muted">일본어 대사를 홈서버에서 한 장씩 번역해요. 작은 글씨나 손글씨는 잘못 읽을 수 있어요.</p>}
+    {data && <><div className="manga-pages" key={id}>{data.images.map((src, index) => {
+      const image = <img key={`${index}:${src}`} src={src} alt={`${index + 1}페이지`} loading={index === 0 ? 'eager' : 'lazy'} />;
+      return data.canTranslate ? <Suspense key={`${index}:${src}`} fallback={image}>
+        <TranslatedPage chapter={id} src={src} index={index} />
+      </Suspense> : image;
+    })}</div>
       <nav aria-label="만화 회차 이동" className="source-toolbar">
         {data.previousId && <ButtonLink to={`/manga/read/${data.previousId}`}>이전 회차</ButtonLink>}
         {data.nextId && <ButtonLink to={`/manga/read/${data.nextId}`}>다음 회차</ButtonLink>}
