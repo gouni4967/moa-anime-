@@ -23,9 +23,9 @@ export const keys = {
   settings: (profile = currentProfileId()) => ["settings", profile] as const
 };
 
-export const useMe = () => useQuery({ queryKey: keys.me, queryFn: () => api<Account>('/me'), retry: false });
+export const useMe = () => useQuery({ queryKey: keys.me, queryFn: ({ signal }) => api<Account>('/me', { signal }) });
 
-export const useProfiles = () => useQuery({ queryKey: keys.profiles, queryFn: () => api<Profile[]>("/profiles") });
+export const useProfiles = () => useQuery({ queryKey: keys.profiles, queryFn: ({ signal }) => api<Profile[]>("/profiles", { signal }) });
 
 export const useHome = (type?: MediaType, providers?: string[], personalScope: "tab" | "all" = "tab") => {
   const titleGrouping = useTitleGrouping();

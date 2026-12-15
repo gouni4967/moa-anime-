@@ -13,7 +13,7 @@ import { LandscapeCard, PosterCard } from '../components/Cards';
 import { Row, RowSkeleton } from '../components/Row';
 import { cx } from '../lib/format';
 
-export const useSources = () => useQuery({ queryKey: ['sources'], queryFn: () => api<VideoSource[]>('/sources') });
+export const useSources = () => useQuery({ queryKey: ['sources'], queryFn: ({ signal }) => api<VideoSource[]>('/sources', { signal }) });
 const path = (id: string) => `/sources/${encodeURIComponent(id)}`;
 const message = '소스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.';
 function useSourcePage(source: VideoSource, mode: string, q = '') {
